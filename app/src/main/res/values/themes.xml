@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+
+    <style name="Theme.Notably" parent="android:Theme.Material.Light.NoActionBar" />
+
+    <!-- Material Design 3 / AndroidX Core SplashScreen theme -->
+    <style name="Theme.Notably.Splash" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">#091326</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_splash_animated</item>
+        <item name="windowSplashScreenAnimationDuration">650</item>
+        <item name="postSplashScreenTheme">@style/Theme.Notably</item>
+    </style>
+
+</resources>

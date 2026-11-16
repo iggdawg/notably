@@ -1,0 +1,102 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Soft drop shadow inside the 66dp safe zone -->
+    <path
+        android:fillColor="#38000000"
+        android:pathData="M36,44 C32.7,44 30,46.7 30,50 L30,60 C30,63.3 32.7,66 36,66 L46.5,66 C48.4,66 50.1,64.8 50.8,63 L52.1,59.8 C52.9,57.9 55.1,57.9 55.9,59.8 L57.2,63 C57.9,64.8 59.6,66 61.5,66 L72,66 C75.3,66 78,63.3 78,60 L78,50 C78,46.7 75.3,44 72,44 Z" />
+
+    <!-- Google Goggles Viewfinder Reticle Corner Brackets (strictly inside 29..79 safe zone) -->
+    <!-- Top-Left Bracket -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M29,40 L29,33 C29,30.8 30.8,29 33,29 L40,29"
+        android:strokeWidth="3.0"
+        android:strokeColor="#00E5FF"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <!-- Top-Right Bracket -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M68,29 L75,29 C77.2,29 79,30.8 79,33 L79,40"
+        android:strokeWidth="3.0"
+        android:strokeColor="#00E5FF"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <!-- Bottom-Left Bracket -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M29,68 L29,75 C29,77.2 30.8,79 33,79 L40,79"
+        android:strokeWidth="3.0"
+        android:strokeColor="#00E5FF"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <!-- Bottom-Right Bracket -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M68,79 L75,79 C77.2,79 79,77.2 79,75 L79,68"
+        android:strokeWidth="3.0"
+        android:strokeColor="#00E5FF"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+
+    <!-- Main Goggles Frame Body -->
+    <path android:pathData="M36,42 C32.7,42 30,44.7 30,48 L30,58 C30,61.3 32.7,64 36,64 L46.5,64 C48.4,64 50.1,62.8 50.8,61 L52.1,57.8 C52.9,55.9 55.1,55.9 55.9,57.8 L57.2,61 C57.9,62.8 59.6,64 61.5,64 L72,64 C75.3,64 78,61.3 78,58 L78,48 C78,44.7 75.3,42 72,42 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="30"
+                android:startY="42"
+                android:endX="78"
+                android:endY="64"
+                android:type="linear">
+                <item
+                    android:color="#FFFFFF"
+                    android:offset="0.0" />
+                <item
+                    android:color="#E0F7FA"
+                    android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Left Goggles Lens (Dark Navy Chamber) -->
+    <path
+        android:fillColor="#0D1F3C"
+        android:pathData="M42.5,53m-7.8,0a7.8,7.8 0,1 1,15.6 0a7.8,7.8 0,1 1,-15.6 0" />
+    <!-- Left Lens Cyan Ring -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M42.5,53m-7.8,0a7.8,7.8 0,1 1,15.6 0a7.8,7.8 0,1 1,-15.6 0"
+        android:strokeWidth="1.6"
+        android:strokeColor="#00B8D4" />
+    <!-- Stylized Landmark Mountain/Monument Silhouette inside Left Lens -->
+    <path
+        android:fillColor="#4DD0E1"
+        android:pathData="M37,57 L41,50.5 L44,54.5 L46,52 L48.5,57 Z" />
+
+    <!-- Right Goggles Lens (Dark Navy Chamber) -->
+    <path
+        android:fillColor="#0D1F3C"
+        android:pathData="M65.5,53m-7.8,0a7.8,7.8 0,1 1,15.6 0a7.8,7.8 0,1 1,-15.6 0" />
+    <!-- Right Lens Cyan Ring -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M65.5,53m-7.8,0a7.8,7.8 0,1 1,15.6 0a7.8,7.8 0,1 1,-15.6 0"
+        android:strokeWidth="1.6"
+        android:strokeColor="#00B8D4" />
+
+    <!-- Golden Notable Discovery Sparkle Star inside Right Lens -->
+    <path
+        android:fillColor="#FFAB40"
+        android:pathData="M65.5,46.2 L67.2,51.3 L72.3,53.0 L67.2,54.7 L65.5,59.8 L63.8,54.7 L58.7,53.0 L63.8,51.3 Z" />
+
+    <!-- Accent Sparkle Badge at Top-Right of Goggles -->
+    <path
+        android:fillColor="#FFD740"
+        android:pathData="M71,33.5 L72.1,36.9 L75.5,38.0 L72.1,39.1 L71,42.5 L69.9,39.1 L66.5,38.0 L69.9,36.9 Z" />
+</vector>
