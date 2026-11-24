@@ -90,6 +90,14 @@ data class ScannedPhotoRecord(
   val analysis: NotableAnalysisResult,
   val notified: Boolean = false,
   val demoSampleId: String? = null,
+  val sourceMediaUri: String? = null,
+)
+
+data class ScanBatchResult(
+  val scannedCount: Int,
+  val notableCount: Int,
+  val hasMorePending: Boolean,
+  val pendingRemainingCount: Int = 0,
 )
 
 @Serializable
@@ -113,5 +121,25 @@ data class AppSettings(
       NotableCategory.THING -> notifyThings
       NotableCategory.NONE -> false
     }
+  }
+}
+
+data class PhotoCacheStats(
+  val fileCount: Int = 0,
+  val totalBytes: Long = 0L,
+  val cacheDirPath: String = "",
+) {
+  val formattedSize: String
+    get() = formatByteSize(totalBytes)
+}
+
+fun formatByteSize(bytes: Long): String {
+  val safeBytes = bytes.coerceAtLeast(0L)
+  return when {
+    safeBytes < 1024L -> "$safeBytes B"
+    safeBytes < 1024L * 1024L -> String.format(java.util.Locale.US, "%.1f KB", safeBytes / 1024.0)
+    safeBytes < 1024L * 1024L * 1024L ->
+      String.format(java.util.Locale.US, "%.2f MB", safeBytes / (1024.0 * 1024.0))
+    else -> String.format(java.util.Locale.US, "%.2f GB", safeBytes / (1024.0 * 1024.0 * 1024.0))
   }
 }

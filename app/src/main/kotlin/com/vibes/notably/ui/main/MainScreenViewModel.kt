@@ -10,6 +10,7 @@ import com.vibes.notably.data.NotableAnalyzer
 import com.vibes.notably.data.NotablyRepository
 import com.vibes.notably.model.AppSettings
 import com.vibes.notably.model.NotableCategory
+import com.vibes.notably.model.PhotoCacheStats
 import com.vibes.notably.model.ScannedPhotoRecord
 import com.vibes.notably.notifications.GogglesNotificationHelper
 import com.vibes.notably.worker.PhotoScanWorker
@@ -58,6 +59,18 @@ class MainScreenViewModel(application: Application) : AndroidViewModel(applicati
   private val _apiTestStatus = MutableStateFlow<String?>(null)
   val apiTestStatus: StateFlow<String?> = _apiTestStatus.asStateFlow()
 
+  val cacheStats: StateFlow<PhotoCacheStats> = repo.cacheStats
+
+  fun refreshCacheStats() {
+    repo.refreshCacheStats()
+  }
+
+  fun purgeCache() {
+    viewModelScope.launch {
+      repo.purgeScannedCache()
+    }
+  }
+
   val uiState: StateFlow<MainUiState> = combine(
     repo.records,
     repo.settings,
@@ -99,6 +112,10 @@ class MainScreenViewModel(application: Application) : AndroidViewModel(applicati
     repo.clearStatusMessage()
   }
 
+  fun showStatusMessage(message: String) {
+    repo.postStatusMessage(message)
+  }
+
   fun updateSettings(transform: (AppSettings) -> AppSettings) {
     repo.updateSettings(transform)
     val app = getApplication<Application>()
@@ -134,8 +151,20 @@ class MainScreenViewModel(application: Application) : AndroidViewModel(applicati
 
   fun scanRecentCameraPhotos() {
     viewModelScope.launch {
+      val app = getApplication<Application>()
       runCatching {
-        repo.scanNewMediaStorePhotos(maxPhotosToScan = 5)
+        var hasMore = true
+        var batches = 0
+        while (hasMore && batches < 5) {
+          val result = repo.scanNewMediaStorePhotos(maxPhotosToScan = 8)
+          batches++
+          hasMore = result.hasMorePending
+        }
+        if (hasMore) {
+          PhotoScanWorker.schedulePendingOfflineSync(app, replace = true)
+        }
+      }.onFailure {
+        PhotoScanWorker.schedulePendingOfflineSync(app, replace = false)
       }
     }
   }

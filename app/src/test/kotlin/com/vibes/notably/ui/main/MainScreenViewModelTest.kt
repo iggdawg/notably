@@ -1,10 +1,15 @@
 package com.vibes.notably.ui.main
 
 import com.vibes.notably.data.DemoPhotoGenerator
+import com.vibes.notably.data.NotableAnalyzer
 import com.vibes.notably.model.AppSettings
 import com.vibes.notably.model.NormalizedBoundingBox
 import com.vibes.notably.model.NotableAnalysisResult
 import com.vibes.notably.model.NotableCategory
+import com.vibes.notably.model.PhotoCacheStats
+import com.vibes.notably.model.ScanBatchResult
+import com.vibes.notably.model.ScannedPhotoRecord
+import com.vibes.notably.model.formatByteSize
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -74,5 +79,51 @@ class MainScreenViewModelTest {
     assertNotNull(match)
     assertEquals("mona_lisa", match?.id)
     assertEquals(NotableCategory.THING, match?.result?.category)
+  }
+
+  @Test
+  fun formatByteSize_formatsBytesKbMbGbAccurately() {
+    assertEquals("0 B", formatByteSize(0L))
+    assertEquals("512 B", formatByteSize(512L))
+    assertEquals("1.5 KB", formatByteSize(1536L))
+    assertEquals("2.50 MB", formatByteSize(2L * 1024L * 1024L + 512L * 1024L))
+    assertEquals("1.00 GB", formatByteSize(1024L * 1024L * 1024L))
+  }
+
+  @Test
+  fun photoCacheStats_formattedSizeUsesByteFormatter() {
+    val stats = PhotoCacheStats(fileCount = 3, totalBytes = 204_800L, cacheDirPath = "/tmp/scanned_photos")
+    assertEquals("200.0 KB", stats.formattedSize)
+  }
+
+  @Test
+  fun thinkingLevelForModel_usesMediumForGemini4AndNullOtherwise() {
+    assertEquals("medium", NotableAnalyzer.thinkingLevelForModel("gemini-4-hydrogen"))
+    assertEquals(null, NotableAnalyzer.thinkingLevelForModel("gemini-3.5-flash-lite"))
+    assertEquals(null, NotableAnalyzer.thinkingLevelForModel("gemini-3.8-flash"))
+  }
+
+  @Test
+  fun scanBatchResult_tracksRemainingOfflineBacklogAndSourceUri() {
+    val batch = ScanBatchResult(
+      scannedCount = 8,
+      notableCount = 2,
+      hasMorePending = true,
+      pendingRemainingCount = 14,
+    )
+    assertTrue(batch.hasMorePending)
+    assertEquals(14, batch.pendingRemainingCount)
+
+    val eiffel = DemoPhotoGenerator.findBySampleId("eiffel_tower")!!.result
+    val record = ScannedPhotoRecord(
+      id = "rec_1",
+      mediaUri = "file:///data/user/0/com.vibes.notably/files/scanned_photos/rec_1.jpg",
+      displayName = "PXL_20261123_120000.jpg",
+      dateTakenMillis = 1000L,
+      scannedAtMillis = 2000L,
+      analysis = eiffel,
+      sourceMediaUri = "content://media/external/images/media/42",
+    )
+    assertEquals("content://media/external/images/media/42", record.sourceMediaUri)
   }
 }

@@ -6,6 +6,7 @@ import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Build
+import android.provider.DocumentsContract
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -49,7 +50,9 @@ import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Explore
+import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.ImageSearch
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Key
@@ -59,8 +62,10 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Science
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Badge
 import androidx.compose.material3.Button
@@ -94,6 +99,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -116,6 +122,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
@@ -123,15 +130,20 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation3.runtime.NavKey
 import com.vibes.notably.data.DemoPhotoGenerator
 import com.vibes.notably.data.DemoSampleSpec
 import com.vibes.notably.data.NotableAnalyzer
+import com.vibes.notably.data.NotablyCacheDocumentsProvider
 import com.vibes.notably.model.AppSettings
 import com.vibes.notably.model.NormalizedBoundingBox
 import com.vibes.notably.model.NotableCategory
+import com.vibes.notably.model.PhotoCacheStats
 import com.vibes.notably.model.ScannedPhotoRecord
 import com.vibes.notably.ui.theme.NotablyTheme
 import kotlinx.coroutines.Dispatchers
@@ -158,10 +170,30 @@ fun MainScreen(
   val activeDemoSpec by viewModel.activeDemoScanSpec.collectAsStateWithLifecycle()
   val isTestingApi by viewModel.isTestingApi.collectAsStateWithLifecycle()
   val apiTestStatus by viewModel.apiTestStatus.collectAsStateWithLifecycle()
+  val cacheStats by viewModel.cacheStats.collectAsStateWithLifecycle()
   val context = LocalContext.current
+  val lifecycleOwner = LocalLifecycleOwner.current
 
   var currentTab by rememberSaveable { mutableStateOf(BottomTab.DISCOVERIES) }
   val snackbarHostState = remember { SnackbarHostState() }
+
+  // Refresh scanned photo cache stats whenever Settings opens or app resumes
+  LaunchedEffect(currentTab) {
+    if (currentTab == BottomTab.SETTINGS) {
+      viewModel.refreshCacheStats()
+    }
+  }
+  DisposableEffect(lifecycleOwner) {
+    val observer = LifecycleEventObserver { _, event ->
+      if (event == Lifecycle.Event.ON_RESUME) {
+        viewModel.refreshCacheStats()
+      }
+    }
+    lifecycleOwner.lifecycle.addObserver(observer)
+    onDispose {
+      lifecycleOwner.lifecycle.removeObserver(observer)
+    }
+  }
 
   // Open specific discovery when launched from a notification tap
   LaunchedEffect(initialDiscoveryId) {
@@ -205,6 +237,12 @@ fun MainScreen(
     if (uri != null) {
       viewModel.scanPickedPhoto(uri)
     }
+  }
+
+  val cacheExplorerLauncher = rememberLauncherForActivityResult(
+    contract = ActivityResultContracts.StartActivityForResult()
+  ) {
+    viewModel.refreshCacheStats()
   }
 
   Scaffold(
@@ -370,10 +408,21 @@ fun MainScreen(
 
         BottomTab.SETTINGS -> SettingsTabContent(
           uiState = uiState,
+          cacheStats = cacheStats,
           isTestingApi = isTestingApi,
           apiTestStatus = apiTestStatus,
           onUpdateSettings = viewModel::updateSettings,
           onTestApiConnection = viewModel::testApiConnection,
+          onPurgeCache = viewModel::purgeCache,
+          onOpenCacheFolder = {
+            val error = openCacheFolderInFileExplorer(
+              context = context,
+              fallbackLauncher = cacheExplorerLauncher::launch,
+            )
+            if (error != null) {
+              viewModel.showStatusMessage(error)
+            }
+          },
           onResetSamples = viewModel::resetSamples,
         )
       }
@@ -843,12 +892,19 @@ fun GogglesPhotoThumbnail(
   modifier: Modifier = Modifier,
 ) {
   val context = LocalContext.current
-  val bitmap by produceState<Bitmap?>(initialValue = null, uriString, demoSampleId) {
-    value = withContext(Dispatchers.IO) {
+  val loadState by produceState<Pair<Bitmap?, Boolean>>(
+    initialValue = null to false,
+    uriString,
+    demoSampleId,
+  ) {
+    val bmp = withContext(Dispatchers.IO) {
       NotableAnalyzer.loadDownscaledBitmap(context, uriString, maxDimension = 960)
         ?: demoSampleId?.let { DemoPhotoGenerator.renderSampleBitmap(it, 960, 720) }
     }
+    value = bmp to true
   }
+  val bitmap = loadState.first
+  val isLoaded = loadState.second
 
   val infiniteTransition = rememberInfiniteTransition(label = "goggles_reticle")
   val pulseAlpha by infiniteTransition.animateFloat(
@@ -873,6 +929,23 @@ fun GogglesPhotoThumbnail(
         contentScale = ContentScale.Crop,
         modifier = Modifier.fillMaxSize(),
       )
+    } else if (isLoaded) {
+      Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+      ) {
+        Icon(
+          imageVector = Icons.Default.ImageSearch,
+          contentDescription = null,
+          tint = Color.White.copy(alpha = 0.45f),
+          modifier = Modifier.size(32.dp),
+        )
+        Text(
+          text = "Cached image purged",
+          style = MaterialTheme.typography.labelSmall,
+          color = Color.White.copy(alpha = 0.6f),
+        )
+      }
     }
 
     if (boundingBox != null) {
@@ -1075,18 +1148,54 @@ private fun GogglesLabTabContent(
   }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SettingsTabContent(
   uiState: MainUiState,
+  cacheStats: PhotoCacheStats,
   isTestingApi: Boolean,
   apiTestStatus: String?,
   onUpdateSettings: ((AppSettings) -> AppSettings) -> Unit,
   onTestApiConnection: (String) -> Unit,
+  onPurgeCache: () -> Unit,
+  onOpenCacheFolder: () -> Unit,
   onResetSamples: () -> Unit,
 ) {
   val settings = uiState.settings
   var apiKeyInput by remember(settings.geminiApiKey) { mutableStateOf(settings.geminiApiKey) }
   var showKey by rememberSaveable { mutableStateOf(false) }
+  var showPurgeConfirmDialog by remember { mutableStateOf(false) }
+
+  if (showPurgeConfirmDialog) {
+    AlertDialog(
+      onDismissRequest = { showPurgeConfirmDialog = false },
+      title = { Text("Purge Scanned Photo Cache?") },
+      text = {
+        Text(
+          "This will delete ${cacheStats.fileCount} cached photo(s) from disk and free ${cacheStats.formattedSize}. Discovery summaries will stay in your feed."
+        )
+      },
+      confirmButton = {
+        Button(
+          onClick = {
+            showPurgeConfirmDialog = false
+            onPurgeCache()
+          },
+          colors = ButtonDefaults.buttonColors(
+            containerColor = MaterialTheme.colorScheme.error,
+            contentColor = MaterialTheme.colorScheme.onError,
+          ),
+        ) {
+          Text("Purge")
+        }
+      },
+      dismissButton = {
+        TextButton(onClick = { showPurgeConfirmDialog = false }) {
+          Text("Cancel")
+        }
+      },
+    )
+  }
 
   Column(
     modifier = Modifier
@@ -1136,16 +1245,21 @@ private fun SettingsTabContent(
           modifier = Modifier.fillMaxWidth(),
         )
 
-        Row(
+        FlowRow(
           modifier = Modifier.fillMaxWidth(),
           horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-          val models = listOf("gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-4-argon")
+          val models = listOf("gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-4-hydrogen")
           models.forEach { modelName ->
+            val labelText = if (modelName == "gemini-4-hydrogen") {
+              "gemini-4-hydrogen (medium)"
+            } else {
+              modelName
+            }
             FilterChip(
               selected = settings.geminiModel == modelName,
               onClick = { onUpdateSettings { it.copy(geminiModel = modelName) } },
-              label = { Text(modelName, style = MaterialTheme.typography.labelSmall) },
+              label = { Text(labelText, style = MaterialTheme.typography.labelSmall) },
             )
           }
         }
@@ -1257,7 +1371,83 @@ private fun SettingsTabContent(
       }
     }
 
-    // 3. Stats & Reset Card
+    // 3. Scanned Photo Cache Storage Card
+    ElevatedCard(shape = RoundedCornerShape(18.dp)) {
+      Column(
+        modifier = Modifier.padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+      ) {
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+          Icon(Icons.Default.Storage, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+          Text(
+            text = "Scanned Photo Cache",
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+          )
+        }
+
+        Surface(
+          color = MaterialTheme.colorScheme.surfaceContainerHighest,
+          shape = RoundedCornerShape(12.dp),
+          modifier = Modifier.fillMaxWidth(),
+        ) {
+          Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+          ) {
+            Text(
+              text = "Disk Usage: ${cacheStats.formattedSize} (${cacheStats.fileCount} cached photo${if (cacheStats.fileCount == 1) "" else "s"})",
+              style = MaterialTheme.typography.bodyMedium,
+              fontWeight = FontWeight.SemiBold,
+            )
+            Text(
+              text = cacheStats.cacheDirPath.ifBlank { "filesDir/scanned_photos" },
+              style = MaterialTheme.typography.labelSmall,
+              fontFamily = FontFamily.Monospace,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+          }
+        }
+
+        Text(
+          text = "Notably stores 960px JPEG copies of scanned photos here so thumbnails remain visible after temporary system Photo Picker permissions expire.",
+          style = MaterialTheme.typography.bodySmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+          OutlinedButton(
+            onClick = onOpenCacheFolder,
+            modifier = Modifier.weight(1f),
+          ) {
+            Icon(Icons.Default.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(6.dp))
+            Text("Open Folder")
+          }
+
+          OutlinedButton(
+            onClick = { showPurgeConfirmDialog = true },
+            enabled = cacheStats.fileCount > 0,
+            colors = ButtonDefaults.outlinedButtonColors(
+              contentColor = MaterialTheme.colorScheme.error,
+            ),
+            modifier = Modifier.weight(1f),
+          ) {
+            Icon(Icons.Default.DeleteSweep, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(6.dp))
+            Text("Purge Cache")
+          }
+        }
+      }
+    }
+
+    // 4. Stats & Reset Card
     OutlinedCard(shape = RoundedCornerShape(18.dp)) {
       Column(
         modifier = Modifier.padding(16.dp),
@@ -1526,6 +1716,50 @@ private fun DiscoveryDetailSheet(
       Spacer(Modifier.height(24.dp))
     }
   }
+}
+
+private fun openCacheFolderInFileExplorer(
+  context: android.content.Context,
+  fallbackLauncher: (Intent) -> Unit,
+): String? {
+  val authority = "${context.packageName}.documents"
+  val rootUri = DocumentsContract.buildRootUri(authority, NotablyCacheDocumentsProvider.ROOT_ID)
+  val docUri = DocumentsContract.buildDocumentUri(authority, NotablyCacheDocumentsProvider.ROOT_DOC_ID)
+
+  val viewCandidates = listOf(
+    Intent(Intent.ACTION_VIEW).apply {
+      setDataAndType(rootUri, DocumentsContract.Root.MIME_TYPE_ITEM)
+      addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    },
+    Intent(Intent.ACTION_VIEW).apply {
+      setDataAndType(docUri, DocumentsContract.Document.MIME_TYPE_DIR)
+      addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    },
+    Intent(Intent.ACTION_VIEW).apply {
+      data = rootUri
+      addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    },
+  )
+
+  for (intent in viewCandidates) {
+    val started = runCatching {
+      context.startActivity(intent)
+      true
+    }.getOrDefault(false)
+    if (started) return null
+  }
+
+  val openDocIntent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+    addCategory(Intent.CATEGORY_OPENABLE)
+    type = "image/*"
+    putExtra(DocumentsContract.EXTRA_INITIAL_URI, docUri)
+    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+  }
+  val launchedFallback = runCatching {
+    fallbackLauncher(openDocIntent)
+    true
+  }.getOrDefault(false)
+  return if (launchedFallback) null else "No compatible file explorer app found on this device."
 }
 
 private fun requiredPermissionsArray(): Array<String> {

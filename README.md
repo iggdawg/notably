@@ -16,7 +16,7 @@
 ### 2. Multimodal AI + Wikipedia Recognition Engine with 429/503 Failover
 - **Gemini Interactions API ([NotableAnalyzer.kt](app/src/main/kotlin/com/vibes/notably/data/NotableAnalyzer.kt))**:
   - Uses the Gemini Interactions API (`POST https://generativelanguage.googleapis.com/v1beta/interactions` with `Api-Revision: 2026-05-20`).
-  - Defaults to **`gemini-3.5-flash-lite`** (configurable in-app to `gemini-3.8-flash` or `gemini-4-argon`).
+  - Defaults to **`gemini-3.5-flash-lite`** (configurable in-app to `gemini-3.8-flash` or `gemini-4-hydrogen` with `thinking_level: "medium"`).
   - Enforces a strict **JSON Schema (`response_format`)** returning:
     - `is_notable`: `true` only when a genuinely notable subject is present (avoiding notification fatigue on everyday photos like receipts, desks, or blurry floors).
     - `category`: `PERSON` (👤), `PLACE` (🏛️), `THING` (🎨), or `NONE` (📷).
@@ -25,7 +25,7 @@
     - `title`, `subtitle`, `summary`, `fun_facts`, and `wikipedia_query`.
 - **Automatic HTTP `429` / `503` Model Failover & Retry Queue**:
   - If the selected model returns HTTP `429` (Rate Limit / Quota Exhausted) or `503` (High Demand), `callGeminiWithRetryAndFallback()` automatically cascades through **`gemini-3.5-flash-lite` → `gemini-3.1-flash-lite` → `gemini-3.8-flash` → `gemini-2.5-flash`** so each fallback uses a separate model quota pool.
-  - If all models are unreachable due to a network timeout or offline state (`TransientApiException`), **Notably** preserves the high-water mark without marking the photo as "Skipped" and instructs `WorkManager` (`Result.retry()`) to automatically re-scan the photo when connectivity returns.
+  - **Full Off-Grid Backlog Sync**: If you take dozens of photos while out of cell coverage (`TransientApiException`), **Notably** fast-fails offline checks without wasting battery on socket timeouts, preserves the high-water mark, and queues a dedicated `NetworkType.CONNECTED` catch-up job (`notably_pending_offline_sync`) + live `ConnectivityManager.NetworkCallback`. As soon as signal returns, it drains the entire queued backlog in chronological oldest-first (`DATE_ADDED ASC`) batches, saving the high-water mark after each photo so no off-grid shot is ever dropped.
 - **EXIF GPS + Wikipedia REST & GeoSearch Enrichment**:
   - Reads EXIF GPS coordinates via `androidx.exifinterface` to provide geographic context for landmarks and architecture.
   - Queries the **Wikipedia REST API** (`/api/rest_v1/page/summary/{title}`) and **Wikipedia GeoSearch API** to attach verified encyclopedia extracts and direct article links.
@@ -96,7 +96,7 @@ flowchart LR
 You can provide a free Gemini API key from [Google AI Studio](https://aistudio.google.com/app/apikey) in either of two ways:
 
 - **Option A — In-App Settings (Recommended)**:
-  Open **Notably** → **Settings** tab → paste your API key into **Gemini API Key** → tap **Save API Key** (or tap **Test API** to save and verify live connectivity against your chosen model). You can also switch between `gemini-3.5-flash-lite` (default), `gemini-3.8-flash`, and `gemini-4-argon`.
+  Open **Notably** → **Settings** tab → paste your API key into **Gemini API Key** → tap **Save API Key** (or tap **Test API** to save and verify live connectivity against your chosen model). You can also switch between `gemini-3.5-flash-lite` (default), `gemini-3.8-flash`, and `gemini-4-hydrogen` (configured with `medium` thinking depth).
 - **Option B — `local.properties` / Environment Variable at Build Time**:
   Add `GEMINI_API_KEY=your_api_key_here` to `local.properties` (or set the `GEMINI_API_KEY` environment variable) before building.
 

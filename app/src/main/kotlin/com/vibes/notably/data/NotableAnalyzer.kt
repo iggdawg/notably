@@ -3,6 +3,8 @@ package com.vibes.notably.data
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.Uri
 import android.util.Base64
 import androidx.exifinterface.media.ExifInterface
@@ -60,6 +62,29 @@ object NotableAnalyzer {
         if (fb !in this) add(fb)
       }
     }
+  }
+
+  internal fun thinkingLevelForModel(model: String): String? {
+    return if (model.startsWith("gemini-4-")) "medium" else null
+  }
+
+  private fun buildGenerationConfigForModel(model: String): JSONObject? {
+    return thinkingLevelForModel(model)?.let { level ->
+      JSONObject().put("thinking_level", level)
+    }
+  }
+
+  /**
+   * Returns true if the device currently has an active network with internet capability.
+   */
+  fun isNetworkConnected(context: Context): Boolean {
+    return runCatching {
+      val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+        ?: return@runCatching true
+      val active = cm.activeNetwork ?: return@runCatching false
+      val caps = cm.getNetworkCapabilities(active) ?: return@runCatching false
+      caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+    }.getOrDefault(true)
   }
 
   /**
@@ -152,6 +177,7 @@ object NotableAnalyzer {
         val requestBody = JSONObject().apply {
           put("model", m)
           put("input", "Reply with the single word OK.")
+          buildGenerationConfigForModel(m)?.let { put("generation_config", it) }
         }
         val conn = (URL(GEMINI_INTERACTIONS_URL).openConnection() as HttpURLConnection).apply {
           requestMethod = "POST"
@@ -231,12 +257,24 @@ object NotableAnalyzer {
       }
 
     // Built-in Demo Sample photos always succeed immediately even offline
-    if (matchedDemo != null && settings.geminiApiKey.isBlank()) {
-      val enriched = enrichWithWikipedia(matchedDemo.result)
+    if (matchedDemo != null && (settings.geminiApiKey.isBlank() || !isNetworkConnected(context))) {
+      val enriched = if (isNetworkConnected(context)) {
+        enrichWithWikipedia(matchedDemo.result)
+      } else {
+        matchedDemo.result
+      }
       return@withContext enriched to PhotoMetadata(
         latitude = metadata.latitude ?: matchedDemo.latitude,
         longitude = metadata.longitude ?: matchedDemo.longitude,
         imageDescription = metadata.imageDescription ?: matchedDemo.displayTitle,
+      )
+    }
+
+    // Fast-fail if completely offline (no cell/Wi-Fi coverage) so photos queue instantly
+    // without burning battery on multi-minute socket timeouts.
+    if (!isNetworkConnected(context)) {
+      throw TransientApiException(
+        message = "No cell or Wi-Fi connection — photo queued to scan automatically when back online",
       )
     }
 
@@ -368,7 +406,16 @@ object NotableAnalyzer {
 
           val isLastAttemptForModel = attempt == maxAttemptsForModel
           if (isLastAttemptForModel) {
-            failureSummary.add("$model (${e.httpCode?.let { "HTTP $it" } ?: "Timeout"})")
+            failureSummary.add("$model (${e.httpCode?.let { "HTTP $it" } ?: "Timeout/Offline"})")
+            // If failure was a raw network timeout or unreachable socket (httpCode == null),
+            // do not waste minutes trying other models on the exact same unreachable host.
+            if (e.httpCode == null) {
+              throw TransientApiException(
+                message = e.message ?: "Connection to Gemini timed out — photo queued for retry",
+                httpCode = null,
+                cause = e,
+              )
+            }
             if (modelIndex < modelsToTry.lastIndex) {
               val nextModel = modelsToTry[modelIndex + 1]
               onProgressStatus?.invoke("$model busy — falling back to $nextModel…")
@@ -479,6 +526,7 @@ object NotableAnalyzer {
 
     val requestBody = JSONObject().apply {
       put("model", model)
+      buildGenerationConfigForModel(model)?.let { put("generation_config", it) }
       put(
         "input",
         JSONArray().apply {
@@ -608,7 +656,7 @@ object NotableAnalyzer {
       },
       wikipediaUrl = wikiUrl,
       locationName = parsed.optString("location_name", "").takeIf { it.isNotBlank() },
-      analysisSource = model,
+      analysisSource = if (model.startsWith("gemini-4-")) "$model (medium)" else model,
     )
   }
 
