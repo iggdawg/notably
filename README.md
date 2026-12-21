@@ -16,7 +16,7 @@
 ### 2. Multimodal AI + Wikipedia Recognition Engine with 429/503 Failover
 - **Gemini Interactions API ([NotableAnalyzer.kt](app/src/main/kotlin/com/vibes/notably/data/NotableAnalyzer.kt))**:
   - Uses the Gemini Interactions API (`POST https://generativelanguage.googleapis.com/v1beta/interactions` with `Api-Revision: 2026-05-20`).
-  - Defaults to **`gemini-3.5-flash-lite`** (configurable in-app to `gemini-3.8-flash` or `gemini-4-hydrogen` with `thinking_level: "medium"`).
+  - Defaults to **`gemini-3.5-flash-lite`** (configurable in-app to `gemini-3.8-flash` or `gemini-helium` with `thinking_level: "medium"`).
   - Enforces a strict **JSON Schema (`response_format`)** returning:
     - `is_notable`: `true` only when a genuinely notable subject is present (avoiding notification fatigue on everyday photos like receipts, desks, or blurry floors).
     - `category`: `PERSON` (👤), `PLACE` (🏛️), `THING` (🎨), or `NONE` (📷).
@@ -96,7 +96,7 @@ flowchart LR
 You can provide a free Gemini API key from [Google AI Studio](https://aistudio.google.com/app/apikey) in either of two ways:
 
 - **Option A — In-App Settings (Recommended)**:
-  Open **Notably** → **Settings** tab → paste your API key into **Gemini API Key** → tap **Save API Key** (or tap **Test API** to save and verify live connectivity against your chosen model). You can also switch between `gemini-3.5-flash-lite` (default), `gemini-3.8-flash`, and `gemini-4-hydrogen` (configured with `medium` thinking depth).
+  Open **Notably** → **Settings** tab → paste your API key into **Gemini API Key** → tap **Save API Key** (or tap **Test API** to save and verify live connectivity against your chosen model). You can also switch between `gemini-3.5-flash-lite` (default), `gemini-3.8-flash`, and `gemini-helium` (configured with `medium` thinking depth).
 - **Option B — `local.properties` / Environment Variable at Build Time**:
   Add `GEMINI_API_KEY=your_api_key_here` to `local.properties` (or set the `GEMINI_API_KEY` environment variable) before building.
 

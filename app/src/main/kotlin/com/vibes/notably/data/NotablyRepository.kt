@@ -82,8 +82,12 @@ class NotablyRepository private constructor(private val appContext: Context) {
         .putString(KEY_SETTINGS_JSON, json.encodeToString(base))
         .apply()
     }
-    if (base.geminiModel == "gemini-4-argon" || base.geminiModel == "gemini-4-neon") {
-      base = base.copy(geminiModel = "gemini-4-hydrogen")
+    if (
+      base.geminiModel == "gemini-4-argon" ||
+      base.geminiModel == "gemini-4-neon" ||
+      base.geminiModel == "gemini-4-hydrogen"
+    ) {
+      base = base.copy(geminiModel = "gemini-helium")
       prefs.edit().putString(KEY_SETTINGS_JSON, json.encodeToString(base)).apply()
     }
     return if (base.geminiApiKey.isBlank() && BuildConfig.DEFAULT_GEMINI_API_KEY.isNotBlank()) {

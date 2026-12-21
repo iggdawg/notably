@@ -65,7 +65,7 @@ object NotableAnalyzer {
   }
 
   internal fun thinkingLevelForModel(model: String): String? {
-    return if (model.startsWith("gemini-4-")) "medium" else null
+    return if (model == "gemini-helium" || model.startsWith("gemini-4-")) "medium" else null
   }
 
   private fun buildGenerationConfigForModel(model: String): JSONObject? {
@@ -656,7 +656,7 @@ object NotableAnalyzer {
       },
       wikipediaUrl = wikiUrl,
       locationName = parsed.optString("location_name", "").takeIf { it.isNotBlank() },
-      analysisSource = if (model.startsWith("gemini-4-")) "$model (medium)" else model,
+      analysisSource = thinkingLevelForModel(model)?.let { "$model ($it)" } ?: model,
     )
   }
 
