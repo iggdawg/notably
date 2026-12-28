@@ -84,7 +84,6 @@ class NotablyRepository private constructor(private val appContext: Context) {
     }
     if (
       base.geminiModel == "gemini-4-argon" ||
-      base.geminiModel == "gemini-4-neon" ||
       base.geminiModel == "gemini-4-hydrogen"
     ) {
       base = base.copy(geminiModel = "gemini-helium")

@@ -1249,12 +1249,12 @@ private fun SettingsTabContent(
           modifier = Modifier.fillMaxWidth(),
           horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-          val models = listOf("gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-helium")
+          val models = listOf("gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-helium", "gemini-4-neon")
           models.forEach { modelName ->
-            val labelText = if (modelName == "gemini-helium") {
-              "gemini-helium (medium)"
-            } else {
-              modelName
+            val labelText = when (modelName) {
+              "gemini-helium" -> "gemini-helium (medium)"
+              "gemini-4-neon" -> "gemini-neon (medium)"
+              else -> modelName
             }
             FilterChip(
               selected = settings.geminiModel == modelName,

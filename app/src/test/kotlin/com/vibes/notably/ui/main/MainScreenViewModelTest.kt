@@ -97,8 +97,9 @@ class MainScreenViewModelTest {
   }
 
   @Test
-  fun thinkingLevelForModel_usesMediumForHeliumAndNullOtherwise() {
+  fun thinkingLevelForModel_usesMediumForHeliumAndNeonAndNullOtherwise() {
     assertEquals("medium", NotableAnalyzer.thinkingLevelForModel("gemini-helium"))
+    assertEquals("medium", NotableAnalyzer.thinkingLevelForModel("gemini-4-neon"))
     assertEquals(null, NotableAnalyzer.thinkingLevelForModel("gemini-3.5-flash-lite"))
     assertEquals(null, NotableAnalyzer.thinkingLevelForModel("gemini-3.8-flash"))
   }
