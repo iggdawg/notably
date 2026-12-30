@@ -9,11 +9,13 @@ import com.vibes.notably.data.DemoSampleSpec
 import com.vibes.notably.data.NotableAnalyzer
 import com.vibes.notably.data.NotablyRepository
 import com.vibes.notably.model.AppSettings
+import com.vibes.notably.model.BackgroundSyncStatus
 import com.vibes.notably.model.NotableCategory
 import com.vibes.notably.model.PhotoCacheStats
 import com.vibes.notably.model.ScannedPhotoRecord
 import com.vibes.notably.notifications.GogglesNotificationHelper
 import com.vibes.notably.worker.PhotoScanWorker
+import com.vibes.notably.worker.PhotoWatcherService
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -60,6 +62,7 @@ class MainScreenViewModel(application: Application) : AndroidViewModel(applicati
   val apiTestStatus: StateFlow<String?> = _apiTestStatus.asStateFlow()
 
   val cacheStats: StateFlow<PhotoCacheStats> = repo.cacheStats
+  val backgroundSyncStatus: StateFlow<BackgroundSyncStatus> = repo.backgroundSyncStatus
 
   fun refreshCacheStats() {
     repo.refreshCacheStats()
@@ -119,11 +122,23 @@ class MainScreenViewModel(application: Application) : AndroidViewModel(applicati
   fun updateSettings(transform: (AppSettings) -> AppSettings) {
     repo.updateSettings(transform)
     val app = getApplication<Application>()
-    PhotoScanWorker.syncWorkerSchedule(app, repo.settings.value.autoScanNewPhotos)
+    val updated = repo.settings.value
+    PhotoScanWorker.syncWorkerSchedule(app, updated.autoScanNewPhotos)
+    PhotoWatcherService.syncServiceState(
+      app,
+      shouldRun = updated.autoScanNewPhotos && updated.persistentBackgroundWatcher,
+    )
   }
 
   fun onPermissionsGranted() {
+    val app = getApplication<Application>()
+    val current = repo.settings.value
     repo.markWatermarkNow()
+    PhotoScanWorker.syncWorkerSchedule(app, current.autoScanNewPhotos)
+    PhotoWatcherService.syncServiceState(
+      app,
+      shouldRun = current.autoScanNewPhotos && current.persistentBackgroundWatcher,
+    )
     repo.postStatusMessage("Permissions granted! Watching for new pictures you take from now on.")
   }
 

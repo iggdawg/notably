@@ -22,12 +22,11 @@ import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import com.vibes.notably.data.NotablyRepository
 import com.vibes.notably.notifications.GogglesNotificationHelper
 import com.vibes.notably.ui.theme.NotablyTheme
-import com.vibes.notably.worker.MediaStoreWatcher
 import com.vibes.notably.worker.PhotoScanWorker
+import com.vibes.notably.worker.PhotoWatcherService
 
 class MainActivity : ComponentActivity() {
 
-  private lateinit var mediaStoreWatcher: MediaStoreWatcher
   private var requestedDiscoveryId by mutableStateOf<String?>(null)
   private var sharedImageUri by mutableStateOf<Uri?>(null)
 
@@ -57,10 +56,12 @@ class MainActivity : ComponentActivity() {
 
     GogglesNotificationHelper.ensureChannel(this)
     val repo = NotablyRepository.getInstance(this)
-    PhotoScanWorker.syncWorkerSchedule(this, repo.settings.value.autoScanNewPhotos)
-
-    mediaStoreWatcher = MediaStoreWatcher(applicationContext)
-    mediaStoreWatcher.startWatching()
+    val settings = repo.settings.value
+    PhotoScanWorker.syncWorkerSchedule(this, settings.autoScanNewPhotos)
+    PhotoWatcherService.syncServiceState(
+      this,
+      shouldRun = settings.autoScanNewPhotos && settings.persistentBackgroundWatcher,
+    )
 
     handleIncomingIntent(intent)
 
@@ -102,13 +103,6 @@ class MainActivity : ComponentActivity() {
       if (uri != null) {
         sharedImageUri = uri
       }
-    }
-  }
-
-  override fun onDestroy() {
-    super.onDestroy()
-    if (::mediaStoreWatcher.isInitialized) {
-      mediaStoreWatcher.stopWatching()
     }
   }
 }

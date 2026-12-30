@@ -98,6 +98,14 @@ data class ScanBatchResult(
   val notableCount: Int,
   val hasMorePending: Boolean,
   val pendingRemainingCount: Int = 0,
+  val hasInFlightCameraPhotos: Boolean = false,
+)
+
+@Serializable
+data class BackgroundSyncStatus(
+  val lastRunMillis: Long = 0L,
+  val lastTrigger: String = "",
+  val lastSummary: String = "",
 )
 
 @Serializable
@@ -105,6 +113,7 @@ data class AppSettings(
   val geminiApiKey: String = "",
   val geminiModel: String = "gemini-3.5-flash-lite",
   val autoScanNewPhotos: Boolean = true,
+  val persistentBackgroundWatcher: Boolean = false,
   val cameraFolderOnly: Boolean = false,
   val notifyPeople: Boolean = true,
   val notifyPlaces: Boolean = true,

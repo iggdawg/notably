@@ -9,7 +9,12 @@ class BootCompletedReceiver : BroadcastReceiver() {
   override fun onReceive(context: Context, intent: Intent?) {
     if (intent?.action == Intent.ACTION_BOOT_COMPLETED) {
       val repo = NotablyRepository.getInstance(context)
-      PhotoScanWorker.syncWorkerSchedule(context, repo.settings.value.autoScanNewPhotos)
+      val settings = repo.settings.value
+      PhotoScanWorker.syncWorkerSchedule(context, settings.autoScanNewPhotos)
+      PhotoWatcherService.syncServiceState(
+        context,
+        shouldRun = settings.autoScanNewPhotos && settings.persistentBackgroundWatcher,
+      )
     }
   }
 }

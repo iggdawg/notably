@@ -10,6 +10,7 @@ import android.provider.DocumentsContract
 import android.provider.MediaStore
 import com.vibes.notably.BuildConfig
 import com.vibes.notably.model.AppSettings
+import com.vibes.notably.model.BackgroundSyncStatus
 import com.vibes.notably.model.PhotoCacheStats
 import com.vibes.notably.model.ScanBatchResult
 import com.vibes.notably.model.ScannedPhotoRecord
@@ -66,6 +67,25 @@ class NotablyRepository private constructor(private val appContext: Context) {
 
   private val _cacheStats = MutableStateFlow(computeCacheStats())
   val cacheStats: StateFlow<PhotoCacheStats> = _cacheStats.asStateFlow()
+
+  private val _backgroundSyncStatus = MutableStateFlow(loadBackgroundSyncStatus())
+  val backgroundSyncStatus: StateFlow<BackgroundSyncStatus> = _backgroundSyncStatus.asStateFlow()
+
+  private fun loadBackgroundSyncStatus(): BackgroundSyncStatus {
+    val raw = prefs.getString(KEY_BG_SYNC_STATUS_JSON, null) ?: return BackgroundSyncStatus()
+    return runCatching { json.decodeFromString<BackgroundSyncStatus>(raw) }
+      .getOrDefault(BackgroundSyncStatus())
+  }
+
+  fun recordBackgroundSyncEvent(trigger: String, summary: String) {
+    val updated = BackgroundSyncStatus(
+      lastRunMillis = System.currentTimeMillis(),
+      lastTrigger = trigger,
+      lastSummary = summary,
+    )
+    _backgroundSyncStatus.value = updated
+    prefs.edit().putString(KEY_BG_SYNC_STATUS_JSON, json.encodeToString(updated)).apply()
+  }
 
   private fun loadSettings(): AppSettings {
     val raw = prefs.getString(KEY_SETTINGS_JSON, null)
@@ -360,23 +380,31 @@ class NotablyRepository private constructor(private val appContext: Context) {
           System.currentTimeMillis() / 1000L,
         )
 
-        val projection = arrayOf(
-          MediaStore.Images.Media._ID,
-          MediaStore.Images.Media.DISPLAY_NAME,
-          MediaStore.Images.Media.DATE_ADDED,
-          MediaStore.Images.Media.BUCKET_DISPLAY_NAME,
-        )
-        // Only match finalized photos added at or after the watermark timestamp, oldest first!
-        val selection = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-          "${MediaStore.Images.Media.DATE_ADDED} >= ? AND ${MediaStore.MediaColumns.IS_PENDING} = 0"
+        val projection = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+          arrayOf(
+            MediaStore.Images.Media._ID,
+            MediaStore.Images.Media.DISPLAY_NAME,
+            MediaStore.Images.Media.DATE_ADDED,
+            MediaStore.Images.Media.BUCKET_DISPLAY_NAME,
+            MediaStore.MediaColumns.IS_PENDING,
+          )
         } else {
-          "${MediaStore.Images.Media.DATE_ADDED} >= ?"
+          arrayOf(
+            MediaStore.Images.Media._ID,
+            MediaStore.Images.Media.DISPLAY_NAME,
+            MediaStore.Images.Media.DATE_ADDED,
+            MediaStore.Images.Media.BUCKET_DISPLAY_NAME,
+          )
         }
+        // Match photos added at or after the watermark timestamp, oldest first!
+        val selection = "${MediaStore.Images.Media.DATE_ADDED} >= ?"
         val selectionArgs = arrayOf(watermarkEpochSec.toString())
         val sortOrder = "${MediaStore.Images.Media.DATE_ADDED} ASC, ${MediaStore.Images.Media._ID} ASC"
 
         val candidates = mutableListOf<Triple<Uri, String, Long>>()
         var extraPendingCount = 0
+        var inFlightCameraPhotosCount = 0
+        var firstInFlightDateAddedSec: Long? = null
         var newestDateAddedSec = watermarkEpochSec
 
         runCatching {
@@ -391,12 +419,25 @@ class NotablyRepository private constructor(private val appContext: Context) {
             val nameCol = cursor.getColumnIndexOrThrow(MediaStore.Images.Media.DISPLAY_NAME)
             val dateAddedCol = cursor.getColumnIndexOrThrow(MediaStore.Images.Media.DATE_ADDED)
             val bucketCol = cursor.getColumnIndex(MediaStore.Images.Media.BUCKET_DISPLAY_NAME)
+            val isPendingCol = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+              cursor.getColumnIndex(MediaStore.MediaColumns.IS_PENDING)
+            } else {
+              -1
+            }
 
             while (cursor.moveToNext()) {
               val id = cursor.getLong(idCol)
               val name = cursor.getString(nameCol) ?: "IMG_$id.jpg"
               val dateAddedSec = cursor.getLong(dateAddedCol)
               val bucket = if (bucketCol >= 0) cursor.getString(bucketCol) ?: "" else ""
+              val isPending = if (isPendingCol >= 0) cursor.getInt(isPendingCol) != 0 else false
+              if (isPending) {
+                inFlightCameraPhotosCount++
+                if (firstInFlightDateAddedSec == null) {
+                  firstInFlightDateAddedSec = dateAddedSec
+                }
+                continue
+              }
               val contentUri = ContentUris.withAppendedId(
                 MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
                 id,
@@ -420,12 +461,15 @@ class NotablyRepository private constructor(private val appContext: Context) {
         }
 
         if (candidates.isEmpty()) {
-          _statusMessage.value = "Watching for new photos — no new pictures taken since last check."
+          if (inFlightCameraPhotosCount == 0) {
+            _statusMessage.value = "Watching for new photos — no new pictures taken since last check."
+          }
           return@withContext ScanBatchResult(
             scannedCount = 0,
             notableCount = 0,
             hasMorePending = false,
             pendingRemainingCount = 0,
+            hasInFlightCameraPhotos = inFlightCameraPhotosCount > 0,
           )
         }
 
@@ -447,8 +491,13 @@ class NotablyRepository private constructor(private val appContext: Context) {
             if (record.analysis.isNotable) {
               notableFoundCount++
             }
-            if (dateAddedSec > newestDateAddedSec) {
-              newestDateAddedSec = dateAddedSec
+            val safeWatermarkTarget = if (firstInFlightDateAddedSec != null) {
+              minOf(dateAddedSec, firstInFlightDateAddedSec)
+            } else {
+              dateAddedSec
+            }
+            if (safeWatermarkTarget > newestDateAddedSec) {
+              newestDateAddedSec = safeWatermarkTarget
             }
             prefs.edit().putLong(KEY_WATERMARK_EPOCH_SEC, newestDateAddedSec).apply()
           } catch (e: TransientApiException) {
@@ -469,6 +518,7 @@ class NotablyRepository private constructor(private val appContext: Context) {
           notableCount = notableFoundCount,
           hasMorePending = extraPendingCount > 0,
           pendingRemainingCount = extraPendingCount,
+          hasInFlightCameraPhotos = inFlightCameraPhotosCount > 0,
         )
       } finally {
         _isScanning.value = false
@@ -494,6 +544,7 @@ class NotablyRepository private constructor(private val appContext: Context) {
     private const val KEY_SETTINGS_JSON = "settings_json_v1"
     private const val KEY_WATERMARK_EPOCH_SEC = "watermark_epoch_sec_v1"
     private const val KEY_MIGRATED_DEFAULT_35_LITE = "migrated_default_35_lite_v1"
+    private const val KEY_BG_SYNC_STATUS_JSON = "bg_sync_status_json_v1"
 
     @Volatile
     private var instance: NotablyRepository? = null

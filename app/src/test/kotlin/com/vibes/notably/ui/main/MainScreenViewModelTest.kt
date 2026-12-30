@@ -3,6 +3,7 @@ package com.vibes.notably.ui.main
 import com.vibes.notably.data.DemoPhotoGenerator
 import com.vibes.notably.data.NotableAnalyzer
 import com.vibes.notably.model.AppSettings
+import com.vibes.notably.model.BackgroundSyncStatus
 import com.vibes.notably.model.NormalizedBoundingBox
 import com.vibes.notably.model.NotableAnalysisResult
 import com.vibes.notably.model.NotableCategory
@@ -126,5 +127,24 @@ class MainScreenViewModelTest {
       sourceMediaUri = "content://media/external/images/media/42",
     )
     assertEquals("content://media/external/images/media/42", record.sourceMediaUri)
+  }
+
+  @Test
+  fun backgroundSyncStatus_andInFlightPendingFlag_preserveDefaults() {
+    val batch = ScanBatchResult(
+      scannedCount = 0,
+      notableCount = 0,
+      hasMorePending = false,
+      hasInFlightCameraPhotos = true,
+    )
+    assertTrue(batch.hasInFlightCameraPhotos)
+    assertFalse(AppSettings().persistentBackgroundWatcher)
+
+    val status = BackgroundSyncStatus(
+      lastRunMillis = 1_700_000_000_000L,
+      lastTrigger = "Photo Trigger",
+      lastSummary = "Scanned 1 photo(s) • 1 notable",
+    )
+    assertEquals("Photo Trigger", status.lastTrigger)
   }
 }

@@ -6,7 +6,9 @@ import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Build
+import android.os.PowerManager
 import android.provider.DocumentsContract
+import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -46,6 +48,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
@@ -141,6 +144,7 @@ import com.vibes.notably.data.DemoSampleSpec
 import com.vibes.notably.data.NotableAnalyzer
 import com.vibes.notably.data.NotablyCacheDocumentsProvider
 import com.vibes.notably.model.AppSettings
+import com.vibes.notably.model.BackgroundSyncStatus
 import com.vibes.notably.model.NormalizedBoundingBox
 import com.vibes.notably.model.NotableCategory
 import com.vibes.notably.model.PhotoCacheStats
@@ -171,22 +175,28 @@ fun MainScreen(
   val isTestingApi by viewModel.isTestingApi.collectAsStateWithLifecycle()
   val apiTestStatus by viewModel.apiTestStatus.collectAsStateWithLifecycle()
   val cacheStats by viewModel.cacheStats.collectAsStateWithLifecycle()
+  val backgroundSyncStatus by viewModel.backgroundSyncStatus.collectAsStateWithLifecycle()
   val context = LocalContext.current
   val lifecycleOwner = LocalLifecycleOwner.current
 
   var currentTab by rememberSaveable { mutableStateOf(BottomTab.DISCOVERIES) }
+  var isBatteryUnrestricted by remember {
+    mutableStateOf(isIgnoringBatteryOptimizations(context))
+  }
   val snackbarHostState = remember { SnackbarHostState() }
 
-  // Refresh scanned photo cache stats whenever Settings opens or app resumes
+  // Refresh scanned photo cache stats & battery status whenever Settings opens or app resumes
   LaunchedEffect(currentTab) {
     if (currentTab == BottomTab.SETTINGS) {
       viewModel.refreshCacheStats()
+      isBatteryUnrestricted = isIgnoringBatteryOptimizations(context)
     }
   }
   DisposableEffect(lifecycleOwner) {
     val observer = LifecycleEventObserver { _, event ->
       if (event == Lifecycle.Event.ON_RESUME) {
         viewModel.refreshCacheStats()
+        isBatteryUnrestricted = isIgnoringBatteryOptimizations(context)
       }
     }
     lifecycleOwner.lifecycle.addObserver(observer)
@@ -409,10 +419,15 @@ fun MainScreen(
         BottomTab.SETTINGS -> SettingsTabContent(
           uiState = uiState,
           cacheStats = cacheStats,
+          backgroundSyncStatus = backgroundSyncStatus,
+          isBatteryUnrestricted = isBatteryUnrestricted,
           isTestingApi = isTestingApi,
           apiTestStatus = apiTestStatus,
           onUpdateSettings = viewModel::updateSettings,
           onTestApiConnection = viewModel::testApiConnection,
+          onRequestUnrestrictedBattery = {
+            requestIgnoreBatteryOptimizations(context)
+          },
           onPurgeCache = viewModel::purgeCache,
           onOpenCacheFolder = {
             val error = openCacheFolderInFileExplorer(
@@ -1153,10 +1168,13 @@ private fun GogglesLabTabContent(
 private fun SettingsTabContent(
   uiState: MainUiState,
   cacheStats: PhotoCacheStats,
+  backgroundSyncStatus: BackgroundSyncStatus,
+  isBatteryUnrestricted: Boolean,
   isTestingApi: Boolean,
   apiTestStatus: String?,
   onUpdateSettings: ((AppSettings) -> AppSettings) -> Unit,
   onTestApiConnection: (String) -> Unit,
+  onRequestUnrestrictedBattery: () -> Unit,
   onPurgeCache: () -> Unit,
   onOpenCacheFolder: () -> Unit,
   onResetSamples: () -> Unit,
@@ -1371,7 +1389,104 @@ private fun SettingsTabContent(
       }
     }
 
-    // 3. Scanned Photo Cache Storage Card
+    // 3. Background Reliability & Health Card
+    ElevatedCard(shape = RoundedCornerShape(18.dp)) {
+      Column(
+        modifier = Modifier.padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+      ) {
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+          Icon(Icons.Default.Bolt, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+          Text(
+            text = "Background Reliability & Health",
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+          )
+        }
+
+        Surface(
+          color = if (isBatteryUnrestricted) {
+            Color(0xFF00C853).copy(alpha = 0.12f)
+          } else {
+            MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.7f)
+          },
+          shape = RoundedCornerShape(12.dp),
+          modifier = Modifier.fillMaxWidth(),
+        ) {
+          Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+          ) {
+            Text(
+              text = if (isBatteryUnrestricted) {
+                "Battery Usage: Unrestricted ✅"
+              } else {
+                "Battery Usage: Optimized / Restricted ⚠️"
+              },
+              style = MaterialTheme.typography.bodyMedium,
+              fontWeight = FontWeight.SemiBold,
+            )
+            Text(
+              text = if (isBatteryUnrestricted) {
+                "Android is allowing Notably to run background photo checks without Doze throttling."
+              } else {
+                "Android Doze & battery optimization can delay background photo scans until you reopen the app. Set Notably to Unrestricted for reliable background alerts."
+              },
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            if (!isBatteryUnrestricted) {
+              Button(
+                onClick = onRequestUnrestrictedBattery,
+                modifier = Modifier.fillMaxWidth(),
+              ) {
+                Text("Allow Unrestricted Background Activity")
+              }
+            }
+          }
+        }
+
+        SettingSwitchRow(
+          title = "Always-On Background Watcher Service",
+          subtitle = "Keeps a silent low-priority status notification active so new camera shots are detected within seconds even on strict OEM battery savers",
+          checked = settings.persistentBackgroundWatcher,
+          onCheckedChange = { v -> onUpdateSettings { it.copy(persistentBackgroundWatcher = v) } },
+        )
+
+        Surface(
+          color = MaterialTheme.colorScheme.surfaceContainerHighest,
+          shape = RoundedCornerShape(12.dp),
+          modifier = Modifier.fillMaxWidth(),
+        ) {
+          Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+          ) {
+            Text(
+              text = if (backgroundSyncStatus.lastRunMillis > 0L) {
+                "Last Background Check: ${formatTimestamp(backgroundSyncStatus.lastRunMillis)} (${backgroundSyncStatus.lastTrigger})"
+              } else {
+                "Last Background Check: Waiting for first background run"
+              },
+              style = MaterialTheme.typography.labelMedium,
+              fontWeight = FontWeight.SemiBold,
+            )
+            if (backgroundSyncStatus.lastSummary.isNotBlank()) {
+              Text(
+                text = backgroundSyncStatus.lastSummary,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+            }
+          }
+        }
+      }
+    }
+
+    // 4. Scanned Photo Cache Storage Card
     ElevatedCard(shape = RoundedCornerShape(18.dp)) {
       Column(
         modifier = Modifier.padding(16.dp),
@@ -1715,6 +1830,39 @@ private fun DiscoveryDetailSheet(
 
       Spacer(Modifier.height(24.dp))
     }
+  }
+}
+
+private fun isIgnoringBatteryOptimizations(context: android.content.Context): Boolean {
+  return runCatching {
+    val pm = context.getSystemService(android.content.Context.POWER_SERVICE) as? PowerManager
+    pm?.isIgnoringBatteryOptimizations(context.packageName) ?: false
+  }.getOrDefault(false)
+}
+
+private fun requestIgnoreBatteryOptimizations(context: android.content.Context) {
+  val directIntent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
+    data = Uri.parse("package:${context.packageName}")
+  }
+  val startedDirect = runCatching {
+    context.startActivity(directIntent)
+    true
+  }.getOrDefault(false)
+  if (startedDirect) return
+
+  val listIntent = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+  val startedList = runCatching {
+    context.startActivity(listIntent)
+    true
+  }.getOrDefault(false)
+  if (startedList) return
+
+  runCatching {
+    context.startActivity(
+      Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+        data = Uri.parse("package:${context.packageName}")
+      }
+    )
   }
 }
 
